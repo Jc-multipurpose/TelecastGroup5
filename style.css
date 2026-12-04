@@ -1,0 +1,57 @@
+:root {
+  --ink: #12203a; --bg: #eef2f6; --card: #fff; --line: #d5dce5; --accent: #ffc533; --mut: #5b6678;
+  --Available: #1f9d63; --Busy: #d98200; --NotAvailable: #6b7686; --OffCampus: #c8433b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+header { background: var(--ink); color: #fff; padding: 14px 20px; display: flex; align-items: center; gap: 12px; border-bottom: 5px solid var(--accent); }
+header h1 { margin: 0; font-size: 1.25rem; }
+main { max-width: 1000px; margin: 0 auto; padding: 18px; }
+.sp { flex: 1; }
+button, input, textarea { font: inherit; }
+button { cursor: pointer; border: 0; border-radius: 10px; padding: 12px 18px; background: var(--ink); color: #fff; font-weight: 600; min-height: 46px; }
+button.go { background: var(--accent); color: var(--ink); }
+button.ghost { background: transparent; border: 2px solid var(--line); color: var(--ink); }
+header button.ghost { border-color: #ffffff55; color: #fff; }
+.sm { padding: 6px 10px; min-height: 36px; font-size: .85rem; }
+.sm.on { background: var(--ink); color: #fff; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #2a6df4; outline-offset: 2px; }
+input, textarea { width: 100%; padding: 12px; border: 2px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); margin: 4px 0 12px; }
+label { font-weight: 600; font-size: .92rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+.card { background: var(--card); border: 1px solid var(--line); border-left: 8px solid var(--NotAvailable); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+.grid .card { margin-bottom: 0; }
+.card.Available { border-left-color: var(--Available); }
+.card.Busy { border-left-color: var(--Busy); }
+.card.OffCampus { border-left-color: var(--OffCampus); }
+.card h3 { margin: 0 0 4px; }
+.tag { display: inline-block; font-weight: 700; font-size: .9rem; padding: 3px 10px; border-radius: 99px; color: #fff; margin-bottom: 12px; }
+.tag.Available { background: var(--Available); }
+.tag.Busy { background: var(--Busy); }
+.tag.NotAvailable { background: var(--NotAvailable); }
+.tag.OffCampus { background: var(--OffCampus); }
+.card > button { width: 100%; }
+.note { color: var(--mut); font-size: .92rem; margin: 0 0 10px; }
+dialog { border: 0; border-radius: 16px; padding: 22px; width: min(480px, 92vw); }
+dialog::backdrop { background: #12203acc; }
+.banner { background: var(--ink); color: #fff; border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; border-left: 8px solid var(--accent); }
+.err { color: #b3261e; font-weight: 600; min-height: 1.4em; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.status-btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 22px; }
+.status-btns button { background: #fff; color: var(--ink); border: 3px solid var(--line); padding: 18px; }
+.status-btns button.on { color: #fff; border-color: transparent; }
+.status-btns .Available.on { background: var(--Available); }
+.status-btns .Busy.on { background: var(--Busy); }
+.status-btns .NotAvailable.on { background: var(--NotAvailable); }
+.status-btns .OffCampus.on { background: var(--OffCampus); }
+.req { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+.req.new { border-left: 8px solid var(--accent); }
+.req.done { opacity: .65; }
+.req small { color: var(--mut); }
+h2 { margin: 22px 0 10px; }
+table { width: 100%; border-collapse: collapse; }
+td, th { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); }
+nav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+nav button { background: #fff; color: var(--ink); border: 2px solid var(--line); }
+nav button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }

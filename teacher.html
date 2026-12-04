@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telecast · Teacher dashboard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Telecast <small style="font-weight:400;opacity:.75">· Teacher dashboard</small></h1>
+    <span class="sp"></span><span id="who"></span><button class="ghost" id="out" hidden>Log out</button>
+  </header>
+  <main id="app"></main>
+  <script type="module">
+    import { rpc, poll, login, logout, getToken, setToken, setupBanner, esc, nice, clock, STATUSES, configured } from './api.js';
+    setupBanner();
+    const $ = (s, r = document) => r.querySelector(s), app = $('#app');
+    let stop = null, notice = '', ctx = null, known = null, lastSig = '';
+    const baseTitle = document.title;
+
+    function loginView(msg = '') {
+      app.innerHTML = `<div class="card" style="max-width:380px;margin:40px auto"><h2 style="margin-top:0">Teacher login</h2>
+        <label>Email</label><input id="u" type="email" autocomplete="username"><label>Password</label><input id="p" type="password" autocomplete="current-password">
+        <div class="err" id="e">${esc(msg)}</div><button class="go" id="b" style="width:100%">Log in</button>
+        <p class="note" style="text-align:center;margin:14px 0 0">Forgot your password? Ask the administrator to set a new one.</p></div>`;
+      const go = async () => {
+        try { await login('teacher', $('#u').value, $('#p').value); boot(); }
+        catch (x) { $('#e').textContent = nice(x); }
+      };
+      $('#b').onclick = go;
+      $('#p').onkeydown = e => { if (e.key === 'Enter') go(); };
+      $('#u').focus();
+    }
+
+    function boot() {
+      if (stop) { stop(); stop = null; }
+      const token = getToken('teacher');
+      $('#out').hidden = !token;
+      if (!token || !configured) { $('#who').textContent = ''; loginView(notice); notice = ''; return; }
+      dashboard(token);
+    }
+    $('#out').onclick = () => { logout('teacher'); boot(); };
+
+    // ---- optional sound alerts while this page is open ----
+    function alertBox() {
+      $('#al').innerHTML = ctx
+        ? '<p class="note">🔔 Alerts are on. Keep this page open to hear a sound when someone calls you.</p>'
+        : '<div class="banner"><b>Optional: sound alerts</b><p style="margin:6px 0 10px">A short sound and vibration while this page is open on screen.</p><button class="go" id="al-on">Turn on alerts</button></div>';
+      const btn = $('#al-on');
+      if (btn) {
+        btn.onclick = async () => {
+          ctx = new (window.AudioContext || window.webkitAudioContext)();
+          beep();
+          if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* ignore */ } }
+          alertBox();
+        };
+      }
+    }
+    function beep() {
+      if (!ctx) return;
+      [880, 1175, 880, 1175].forEach((f, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * 0.25;
+        o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        o.start(t); o.stop(t + 0.24);
+      });
+    }
+    function alertTeacher(r) {
+      beep();
+      if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
+      const text = r.type === 'page' ? `${r.student} is calling you to the faculty office` : `New message from ${r.student}`;
+      document.title = '🔔 ' + text;
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try { new Notification('Telecast', { body: text, tag: 'telecast' }); } catch { /* ignore */ }
+      }
+    }
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = baseTitle; });
+
+    function paint(d) {
+      $('#who').textContent = d.name;
+      $('#sb').innerHTML = STATUSES.map(x => `<button class="${x.replace(' ', '')} ${d.status === x ? 'on' : ''}" data-s="${x}" aria-pressed="${d.status === x}">${x}</button>`).join('');
+      if (known) d.requests.forEach(r => { if (!known.has(r.id) && r.state === 'new') alertTeacher(r); });
+      known = new Set(d.requests.map(r => r.id));
+      const sig = JSON.stringify(d.requests);
+      if (sig === lastSig) return;
+      if (document.activeElement && document.activeElement.matches('#rq input')) return;
+      lastSig = sig;
+      $('#rq').innerHTML = d.requests.length ? d.requests.map(r => `
+        <div class="req ${r.state === 'new' ? 'new' : 'done'}" data-id="${r.id}">
+          <b>${esc(r.student)}</b> ${r.type === 'page' ? 'paged you' : 'left a message'} <small>at ${clock(r.time)}</small>
+          ${r.message ? `<p style="margin:6px 0">“${esc(r.message)}”</p>` : ''}
+          ${r.state === 'new'
+            ? `<div class="row"><button class="go" data-r="On my way">On my way</button><button data-r="Give me 5 minutes">5 minutes</button><button class="ghost" data-r="Please come back later">Come back later</button>
+               <input class="c" placeholder="Custom reply…" style="flex:1;margin:0;min-width:140px"><button class="ghost" data-c>Send</button></div>`
+            : `<small>Replied: ${esc(r.reply)}</small>`}
+        </div>`).join('') : '<p class="note">No requests yet. They appear here within a couple of seconds.</p>';
+    }
+
+    function dashboard(token) {
+      known = null; lastSig = '';
+      app.innerHTML = '<div id="al"></div><div class="err" id="ne"></div><h2 style="margin-top:0">My status</h2><div class="status-btns" id="sb"></div><h2>Student requests</h2><div id="rq"></div>';
+      alertBox();
+      const refresh = async () => {
+        try { paint(await rpc('t_data', { p_token: token })); $('#ne').textContent = ''; }
+        catch (e) {
+          if (e.code === 'unauthorized') { setToken('teacher', null); notice = 'Please log in again.'; boot(); }
+          else $('#ne').textContent = nice(e);
+        }
+      };
+      stop = poll(refresh, 2500);
+      $('#sb').onclick = async e => {
+        const s = e.target.dataset.s;
+        if (!s) return;
+        try { await rpc('t_set_status', { p_token: token, p_status: s }); refresh(); } catch (x) { alert(nice(x)); }
+      };
+      $('#rq').onclick = async e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        const card = b.closest('.req');
+        const reply = b.dataset.r || (b.hasAttribute('data-c') ? $('.c', card).value.trim() : '');
+        if (!reply) return;
+        try { await rpc('t_reply', { p_token: token, p_id: card.dataset.id, p_reply: reply }); lastSig = ''; refresh(); } catch (x) { alert(nice(x)); }
+      };
+    }
+    boot();
+  </script>
+</body>
+</html>

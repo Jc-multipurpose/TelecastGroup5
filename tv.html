@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telecast TV</title>
+  <style>
+    html, body { height: 100%; margin: 0; background: #0b1428; color: #fff; font: 600 2vw/1.3 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+    #idle, #call, #gate { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 4vw; }
+    #idle #clock { font-size: 12vw; font-weight: 800; }
+    #idle p { opacity: .6; margin: 0; }
+    #call { display: none; background: #ffc533; color: #12203a; animation: flash 1s steps(2) 6; }
+    #call.on { display: flex; }
+    #call .lab { font-size: 5vw; letter-spacing: .2em; }
+    #call .name { font-size: 11vw; font-weight: 900; line-height: 1.05; margin: 2vw 0; }
+    #call .msg { font-size: 3.4vw; max-width: 80vw; }
+    #call .meta { margin-top: 3vw; font-size: 2.4vw; }
+    #call .q { position: absolute; top: 2vw; right: 3vw; font-size: 2.2vw; }
+    #bar { position: absolute; bottom: 0; left: 0; height: 1.4vw; background: #12203a; width: 100%; }
+    @keyframes flash { 50% { background: #fff; } }
+    #gate { background: #0b1428; z-index: 9; gap: 1.2vw; }
+    #gate input { font-size: 2.4vw; padding: 1vw 2vw; text-align: center; border-radius: 12px; border: 0; width: 34vw; }
+    #gate button { font-size: 3vw; padding: 1.2vw 5vw; border: 0; border-radius: 16px; background: #ffc533; color: #12203a; font-weight: 800; cursor: pointer; }
+    #st { position: fixed; bottom: 1vw; left: 1.5vw; font-size: 1.3vw; opacity: .5; }
+  </style>
+</head>
+<body>
+  <div id="gate">
+    <div style="font-size:6vw;font-weight:900;letter-spacing:.12em">TELECAST</div>
+    <div style="font-size:2.4vw;opacity:.7">Faculty paging display</div>
+    <button id="go">Start display</button>
+  </div>
+  <div id="idle">
+    <div style="font-size:3vw;letter-spacing:.3em;opacity:.7;margin-bottom:1vw">TELECAST</div>
+    <div id="clock"></div><p>Faculty paging is listening.</p>
+  </div>
+  <div id="call">
+    <div class="q" id="q"></div>
+    <div class="lab">CALLING</div>
+    <div class="name" id="nm"></div>
+    <div class="msg">A student is requesting your presence at the faculty office.</div>
+    <div class="meta" id="meta"></div>
+    <div id="bar"></div>
+  </div>
+  <div id="st"></div>
+  <script type="module">
+    import { rpc, poll, clock, setupBanner, configured } from './api.js';
+    setupBanner();
+    const $ = id => document.getElementById(id);
+    let settings = { announceSeconds: 30, voiceRepeats: 2 }, queue = [], busy = false, cur = null, timer, ctx, started = false;
+    const seen = new Set();
+
+    $('go').onclick = () => {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance(' '));
+      if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+      if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+      $('gate').style.display = 'none';
+      document.body.style.cursor = 'none';
+      if (!started) { started = true; listen(); }
+    };
+
+    setInterval(() => { $('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, 1000);
+
+    function chime() {
+      if (!ctx) return;
+      [880, 660, 880].forEach((f, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * 0.3;
+        o.frequency.value = f; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+        o.start(t); o.stop(t + 0.3);
+      });
+    }
+    function speak(text, n) {
+      if (n <= 0 || !window.speechSynthesis) return;
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.9; u.lang = 'en-US';
+      u.onend = () => setTimeout(() => speak(text, n - 1), 800);
+      speechSynthesis.speak(u);
+    }
+
+    function next() {
+      if (busy || !queue.length) return;
+      busy = true;
+      cur = queue.shift();
+      const sec = settings.announceSeconds, name = cur.teacher, repeats = settings.voiceRepeats;
+      $('nm').textContent = name.toUpperCase();
+      $('meta').textContent = 'Requested at ' + clock(cur.time);
+      $('q').textContent = queue.length ? `${queue.length} more waiting` : '';
+      const bar = $('bar');
+      bar.style.transition = 'none'; bar.style.width = '100%';
+      $('call').classList.add('on');
+      requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.transition = `width ${sec}s linear`; bar.style.width = '0'; }));
+      chime();
+      setTimeout(() => speak(`Attention, ${name}. A student is requesting your presence at the faculty office.`, repeats), 1000);
+      timer = setTimeout(done, sec * 1000);
+    }
+    function done() {
+      clearTimeout(timer);
+      if (window.speechSynthesis) speechSynthesis.cancel();
+      $('call').classList.remove('on');
+      cur = null;
+      setTimeout(() => { busy = false; next(); }, 1500);
+    }
+
+    function listen() {
+      if (!configured) { $('st').textContent = 'Not set up (see SETUP.md)'; return; }
+      poll(async () => {
+        try {
+          const d = await rpc('tv_pages');
+          settings = { ...settings, ...d.settings };
+          $('st').textContent = '● connected';
+          d.pages.forEach(p => {
+            if (p.state === 'new' && !seen.has(p.id)) { seen.add(p.id); queue.push({ id: p.id, teacher: p.teacher, time: p.time }); next(); }
+            if (p.state !== 'new') {
+              queue = queue.filter(x => x.id !== p.id);
+              if (cur && cur.id === p.id) done();
+            }
+          });
+        } catch { $('st').textContent = 'Reconnecting…'; }
+      }, 2000);
+    }
+  </script>
+</body>
+</html>

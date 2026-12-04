@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Telecast · Find a Teacher</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Telecast <small style="font-weight:400;opacity:.75">· Find a teacher</small></h1>
+    <span class="sp"></span><span id="conn" style="font-size:.9rem"></span>
+  </header>
+  <main>
+    <div id="track"></div>
+    <p class="note">Tap <b>Call</b> to page a teacher to the faculty office. Busy or away? Leave a message instead.</p>
+    <div id="list" class="grid" aria-live="polite"></div>
+  </main>
+  <dialog id="dlg">
+    <h2 id="dt" style="margin-top:0"></h2>
+    <p class="note" id="dn"></p>
+    <label for="sn">Your name</label>
+    <input id="sn" maxlength="60" autocomplete="off">
+    <label for="sm" id="sml">Message</label>
+    <textarea id="sm" rows="3" maxlength="300"></textarea>
+    <div class="err" id="de"></div>
+    <div class="row"><button class="go" id="ds"></button><button class="ghost" id="dc">Cancel</button></div>
+  </dialog>
+  <script type="module">
+    import { rpc, poll, setupBanner, esc, key, nice, configured } from './api.js';
+    setupBanner();
+    const $ = id => document.getElementById(id);
+    let teachers = [], current = null, mode = '', sig = '';
+    const watching = new Set();
+
+    function render() {
+      $('list').innerHTML = teachers.length ? teachers.map(t => {
+        let action;
+        if (t.status === 'Available') action = `<button class="go" data-id="${t.id}" data-m="page">Call</button>`;
+        else if (t.status === 'Busy') action = `<p class="note">Busy right now. No page will be announced.</p><button data-id="${t.id}" data-m="message">Send a request</button>`;
+        else action = `<p class="note">${t.status === 'Off Campus' ? 'This teacher is off campus.' : 'This teacher can’t be reached right now.'}</p><button class="ghost" data-id="${t.id}" data-m="message">Leave a message</button>`;
+        return `<div class="card ${key(t.status)}"><h3>${esc(t.name)}</h3><span class="tag ${key(t.status)}">${t.status}</span>${action}</div>`;
+      }).join('') : '<p>No teachers listed yet.</p>';
+    }
+
+    if (configured) {
+      poll(async () => {
+        try {
+          const list = await rpc('list_teachers');
+          $('conn').textContent = '● Live';
+          const s = JSON.stringify(list);
+          if (s !== sig) { sig = s; teachers = list; render(); }
+        } catch { $('conn').textContent = 'Not connected'; }
+        for (const id of [...watching]) {
+          try {
+            const r = await rpc('get_request', { p_id: id });
+            if (r && r.state === 'ack') { $('b' + id).innerHTML = `<b>${esc(r.teacherName)}</b> replied: “${esc(r.reply)}”`; watching.delete(id); }
+          } catch { /* try again next time */ }
+        }
+      }, 2500);
+    }
+
+    $('list').onclick = e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      current = teachers.find(t => t.id === b.dataset.id);
+      mode = b.dataset.m;
+      $('dt').textContent = (mode === 'page' ? 'Call ' : 'Message ') + current.name;
+      $('dn').textContent = mode === 'page' ? 'Your name will appear with the page. The teacher is asked to come to the faculty office.' : 'The teacher will see this when they are free.';
+      $('sml').textContent = mode === 'page' ? 'Message (optional)' : 'Message';
+      $('ds').textContent = mode === 'page' ? 'Call now' : 'Send message';
+      $('sn').value = sessionStorage.n || '';
+      $('sm').value = '';
+      $('de').textContent = '';
+      $('dlg').showModal();
+      $('sn').focus();
+    };
+    $('dc').onclick = () => $('dlg').close();
+
+    $('ds').onclick = async () => {
+      const student = $('sn').value.trim(), message = $('sm').value.trim();
+      if (!student) { $('de').textContent = 'Please enter your name.'; return; }
+      if (mode === 'message' && !message) { $('de').textContent = 'Please write a message.'; return; }
+      if (Date.now() - (+sessionStorage.last || 0) < 10000) { $('de').textContent = 'Please wait a few seconds before sending again.'; return; }
+      sessionStorage.n = student;
+      const teacher = current;
+      $('ds').disabled = true;
+      try {
+        const r = await rpc('create_request', { p_teacher_id: teacher.id, p_student: student, p_message: message, p_type: mode });
+        sessionStorage.last = Date.now();
+        $('dlg').close();
+        const text = mode === 'page' ? `<b>${esc(teacher.name)}</b> is being paged. Please wait here.` : `Message sent to <b>${esc(teacher.name)}</b>.`;
+        $('track').insertAdjacentHTML('afterbegin', `<div class="banner" id="b${r.id}">${text}</div>`);
+        watching.add(r.id);
+      } catch (e) { $('de').textContent = nice(e); }
+      $('ds').disabled = false;
+    };
+  </script>
+</body>
+</html>
